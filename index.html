@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HearLab hearing aid explorer</title>
+<meta name="claude:search" content="A friendly interactive 3D hearing aid explorer for students. Switch between BTE, RIC, ITE and CIC, tap parts to learn them, take the device apart, change the battery step by step, watch sound travel through it and play a find-the-part quiz. Bright studio look, like a museum touch-screen exhibit.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly teacher, playful but precise
+   IDEA: a museum touch-screen exhibit: one object on a bright turntable, five big buttons
+   PICTURE: the live 3D hearing aid, large, with numbered dots on its parts
+   COLOUR and TYPE: white studio with soft mint light, teal primary, coral for selection; Nunito throughout
+   LAYOUT: style switch on top, stage in the middle, one task card and five mode tabs at the bottom */
+:root{color-scheme:light;--bg:#f4fbfa;--ink:#123335;--mute:#5f7d7f;--tl:#0fa3a0;--tl2:#d7f3f1;--co:#ff6b4a;--co2:#ffe6df;--ok:#20b26b;--card:#fff;--line:#e2efee}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--tl);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;height:100vh;min-height:620px;max-width:1240px;margin:0 auto}
+header{display:flex;align-items:center;gap:14px;padding:14px 18px;flex-wrap:wrap}
+.logo{font-weight:900;font-size:24px;display:flex;align-items:center;gap:8px}
+.logo span{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--tl);color:#fff;font-size:20px}
+.seg{display:flex;background:#fff;border:1px solid var(--line);border-radius:99px;padding:4px;margin:0 auto;box-shadow:0 2px 10px rgba(15,80,80,.06)}
+.seg button{border:0;background:none;border-radius:99px;padding:8px 18px;min-height:40px;font-weight:800;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--tl);color:#fff}
+.pwr{display:flex;align-items:center;gap:8px;font-weight:800;font-size:14px;padding:8px 14px;border-radius:99px;background:#e6f7ee;color:var(--ok)}
+.pwr i{width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px rgba(32,178,107,.18)}
+.pwr.off{background:var(--co2);color:var(--co)}.pwr.off i{box-shadow:0 0 0 4px rgba(255,107,74,.18)}
+</style>
+<div class="app">
+<header>
+  <div class="logo"><span>H</span>HearLab</div>
+  <div class="seg" id="seg" role="group" aria-label="Hearing aid style"></div>
+  <div class="pwr" id="pwr"><i></i><span>On</span></div>
+</header>
+
+<style>
+.stage{position:relative;overflow:hidden;margin:0 18px;border-radius:28px;background:radial-gradient(ellipse at 50% 40%,#ffffff 0%,#e9f7f5 55%,#d6eeeb 100%);box-shadow:inset 0 0 0 1px var(--line)}
+.stage>canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#dots{position:absolute;inset:0;pointer-events:none}
+.dot{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border-radius:50%;background:#fff;color:var(--tl);border:2px solid var(--tl);font-weight:900;font-size:13px;display:grid;place-items:center;pointer-events:auto;box-shadow:0 3px 8px rgba(15,80,80,.18);transition:transform .15s}
+.dot:hover{transform:translate(-50%,-50%) scale(1.12)}
+.dot.sel{background:var(--co);border-color:var(--co);color:#fff;transform:translate(-50%,-50%) scale(1.15)}
+.dot.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.dot.no{animation:shake .4s}
+@keyframes shake{25%{margin-left:-6px}75%{margin-left:6px}}
+.tag{position:absolute;transform:translate(-50%,calc(-100% - 22px));background:var(--ink);color:#fff;font-weight:800;font-size:14px;padding:6px 12px;border-radius:10px;white-space:nowrap;pointer-events:none}
+.tag::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-bottom:0;border-top-color:var(--ink)}
+.hint{position:absolute;bottom:12px;left:16px;font-size:14px;color:var(--mute);font-weight:700;pointer-events:none}
+.view{position:absolute;top:10px;right:12px;display:flex;gap:6px}
+.view button{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:18px;box-shadow:0 2px 6px rgba(15,80,80,.08)}
+.view button[aria-pressed=true]{background:var(--tl);color:#fff;border-color:var(--tl)}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-weight:800}
+.toast{position:absolute;left:50%;bottom:44px;transform:translate(-50%,10px);background:var(--ink);color:#fff;font-weight:800;padding:10px 18px;border-radius:14px;opacity:0;transition:.3s;pointer-events:none;max-width:86%;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.aud{position:absolute;top:12px;left:12px;margin:0;width:300px;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:18px;padding:10px 12px 8px;box-shadow:0 6px 20px rgba(15,80,80,.12)}
+.aud figcaption{display:flex;align-items:center;justify-content:space-between;font-size:15px}
+.aud figcaption button{border:0;background:var(--tl2);width:28px;height:28px;border-radius:50%;font-weight:900;color:#0b6f6c}
+.aud svg{display:block;width:100%;height:auto}
+.aud p{margin:2px 0 0;font-size:13px;color:var(--mute);font-weight:700;line-height:1.35}
+.aud.hide{display:none}
+@media(max-width:700px){.aud{width:190px;padding:8px 10px}.aud p{display:none}}
+#confetti{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+</style>
+<main class="stage" id="stage">
+  <div class="load" id="load">Loading the 3D hearing aid…</div>
+  <div id="dots"></div>
+  <canvas id="confetti"></canvas>
+  <div class="hint" id="hint">Drag to turn · pinch or scroll to zoom</div>
+  <figure class="aud" id="aud"><figcaption><b id="audT">BTE fitting range</b><button id="audX" aria-label="Hide audiogram">×</button></figcaption><svg id="audS" viewBox="0 0 280 200" role="img" aria-label="Audiogram showing the fitting range"></svg><p id="audN"></p></figure>
+  <div class="view"><button id="vAud" aria-pressed="true" title="Audiogram" aria-label="Show audiogram" style="font-weight:900;font-size:13px">dB</button><button id="vSpin" aria-pressed="false" title="Spin" aria-label="Spin">⟳</button><button id="vReset" title="Reset view" aria-label="Reset view">⌂</button></div>
+  <div class="toast" id="toast"></div>
+</main>
+
+<style>
+.panel{margin:14px 18px 0;background:var(--card);border-radius:22px;padding:16px 20px;box-shadow:0 6px 24px rgba(15,80,80,.08);min-height:112px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.panel h2{margin:0;font-size:22px;font-weight:900;line-height:1.15}
+.panel p{margin:2px 0 0;color:var(--mute);font-weight:600}
+.panel .grow{flex:1 1 300px}
+.pill{display:inline-block;background:var(--tl2);color:#0b6f6c;font-weight:800;font-size:13px;padding:3px 10px;border-radius:99px;margin-bottom:6px}
+.big{border:0;background:var(--tl);color:#fff;font-weight:900;font-size:17px;padding:14px 22px;border-radius:16px;min-height:52px;box-shadow:0 4px 0 #0b7c79;transition:transform .1s}
+.big:active{transform:translateY(3px);box-shadow:0 1px 0 #0b7c79}
+.big:disabled{background:#b9d6d4;box-shadow:none;cursor:default}
+.ghost{border:2px solid var(--line);background:#fff;font-weight:800;padding:10px 16px;border-radius:14px;min-height:48px}
+.nav{display:flex;gap:8px}
+.range{flex:1 1 300px;display:flex;align-items:center;gap:12px;font-weight:800;color:var(--mute);font-size:14px}
+.range input{flex:1;accent-color:var(--tl);height:44px}
+.steps{display:flex;gap:6px;margin-top:8px}
+.steps i{width:28px;height:8px;border-radius:99px;background:var(--line)}
+.steps i.d{background:var(--ok)}.steps i.n{background:var(--tl)}
+.flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.flow b{padding:6px 12px;border-radius:99px;background:var(--tl2);color:#0b6f6c;font-size:14px;transition:.2s}
+.flow b.on{background:var(--tl);color:#fff;transform:scale(1.06)}
+.flow span{color:var(--mute)}
+.stars{font-size:26px;letter-spacing:2px;color:#ffc531}
+.bswatch{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:6px}
+</style>
+<section class="panel" id="panel" aria-live="polite"></section>
+
+<style>
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px 18px 16px}
+.tabs button{border:0;background:#fff;border-radius:18px;padding:10px 6px;min-height:64px;font-weight:800;font-size:14px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px;box-shadow:0 2px 10px rgba(15,80,80,.06)}
+.tabs button svg{display:block}
+.tabs button[aria-selected=true]{background:var(--ink);color:#fff}
+@media(max-width:700px){
+  header{padding:10px 12px}.logo{font-size:20px}.seg{order:3;width:100%;justify-content:space-between}.seg button{padding:8px 12px;flex:1}
+  .stage{margin:0 10px;border-radius:20px}.panel{margin:10px 10px 0;padding:14px}.panel h2{font-size:19px}
+  .tabs{padding:10px;gap:6px}.tabs button{font-size:12px;min-height:58px}
+  .app{height:auto;min-height:100vh;grid-template-rows:auto 56vh auto auto}
+}
+</style>
+<nav class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-m="explore" aria-selected="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v6"/><path d="M13 10a2 2 0 0 1 4 0v2a2 2 0 0 1 3 1v2a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-2.5-4a1.8 1.8 0 0 1 3-2L9 15"/></svg>Explore</button>
+  <button role="tab" data-m="apart" aria-selected="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Take apart</button>
+  <button role="tab" data-m="battery" aria-selected="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 10v4M9 10v4"/></svg>Battery</button>
+  <button role="tab" data-m="sound" aria-selected="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19.5 5.5a9 9 0 0 1 0 13"/></svg>Sound path</button>
+  <button role="tab" data-m="quiz" aria-selected="false"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>Quiz</button>
+</nav>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+let started = false;
+window.addEventListener("error", (e) => { const msg = String(e.message || ""); if (/ResizeObserver|Script error/i.test(msg)) return; console.error(e.error || msg); if (!started) { const l = $("load"); l.style.display = "grid"; l.textContent = "Something went wrong: " + msg; } });
+if (!window.THREE) { $("load").textContent = "The 3D engine could not load. Check your connection and reload."; throw new Error("THREE missing"); }
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const STYLES = {
+  bte: { name: "BTE", full: "Behind the ear", degree: "mild to profound", batt: "13", dist: 9.5, tx: 0.5 },
+  ric: { name: "RIC", full: "Receiver in canal", degree: "mild to severe", batt: "312", dist: 8.5, tx: 0.5 },
+  ite: { name: "ITE", full: "In the ear", degree: "mild to severe", batt: "13", dist: 7, tx: 0 },
+  cic: { name: "CIC", full: "Completely in canal", degree: "mild to moderate", batt: "10", dist: 5, tx: 0 },
+};
+const BATT = { "10": { col: 0xf4c20d, css: "#f4c20d", d: 0.58, h: 0.36, name: "Size 10 · yellow" }, "312": { col: 0x8b5a2b, css: "#8b5a2b", d: 0.79, h: 0.36, name: "Size 312 · brown" }, "13": { col: 0xf08a24, css: "#f08a24", d: 0.79, h: 0.54, name: "Size 13 · orange" } };
+const INFO = {
+  shellA: ["Shell", "The case that protects the electronics.", "Clean with a dry cloth, never water."],
+  shellB: ["Shell (back half)", "The other half of the case.", "Cracks let in sweat and moisture."],
+  shell: ["Custom shell", "Made from an impression of this patient's ear.", "If it whistles or hurts, the fit may have changed."],
+  faceplate: ["Faceplate", "The outside face: door, microphone and controls.", "Most parts are mounted behind it."],
+  pcb: ["Processor (DSP)", "The brain: makes speech louder, clearer and comfortable.", "Every setting you programme lives here."],
+  mics: ["Microphones", "The ears of the hearing aid: they pick up sound.", "Two mics help focus on speech in noise."],
+  mic: ["Microphone", "Picks up sound through one small port.", "Keep the port clean with a brush."],
+  receiver: ["Receiver", "A tiny loudspeaker that sends sound into the ear.", "Ear wax is its number one enemy."],
+  button: ["Program button", "Changes programs or volume.", "Check the patient can press it easily."],
+  wheel: ["Volume wheel", "Turns the sound up or down.", "Handy for patients who like control."],
+  door: ["Battery door", "Opens to change the battery and switches the aid off.", "Leave it open at night to dry out."],
+  battery: ["Battery", "Zinc-air: starts working when the tab is peeled.", "Wait about 1 minute after peeling."],
+  hook: ["Earhook", "Hooks over the ear and carries the sound.", "It holds a small damper that smooths sound."],
+  tube: ["Tubing", "Carries sound down to the earmold.", "Replace when it turns hard or yellow."],
+  earmold: ["Earmold", "Custom piece that sits in the ear and holds the tube.", "Children need new ones as they grow."],
+  wire: ["Receiver wire", "Carries the signal to the receiver in the ear.", "Its length is measured for each ear."],
+  dome: ["Dome", "Soft tip that holds the receiver in the canal.", "Open dome for good low hearing; closed for more loss."],
+  vent: ["Vent", "A small air channel through the shell.", "Bigger vent: less blocked feeling, less bass."],
+  handle: ["Removal handle", "Used to pull the CIC out of the ear.", "Pull gently, don't twist."],
+};
+
+const stage = $("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+stage.prepend(renderer.domElement);
+$("load").style.display = "none";
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 200);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08; controls.minDistance = 3; controls.maxDistance = 20; controls.autoRotateSpeed = 2;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb9dcd8, 0.95));
+const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(4, 6, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0x9ff0ea, 0.7); rim.position.set(-6, 2, -5); scene.add(rim);
+const disc = new THREE.Mesh(new THREE.CircleGeometry(2.8, 96), new THREE.MeshBasicMaterial({ color: 0x0fa3a0, transparent: true, opacity: 0.08 }));
+disc.rotation.x = -Math.PI / 2; disc.position.y = -2.6; scene.add(disc);
+const ring = new THREE.Mesh(new THREE.RingGeometry(2.75, 2.8, 96), new THREE.MeshBasicMaterial({ color: 0x0fa3a0, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = -2.59; scene.add(ring);
+const cf = $("confetti");
+function resize() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); cf.width = w; cf.height = h; }
+const ro = new ResizeObserver(() => requestAnimationFrame(resize)); ro.observe(stage);
+
+// ---------------- materials & geometry helpers ----------------
+let shellColour = 0xdfe3e6;
+const shellMats = [];
+function shellMat(darker) {
+  const m = new THREE.MeshPhysicalMaterial({ color: shellColour, roughness: 0.38, metalness: 0.05, clearcoat: 0.6, clearcoatRoughness: 0.35, side: THREE.DoubleSide });
+  m.userData.darker = !!darker; if (darker) m.color.multiplyScalar(0.86);
+  shellMats.push(m); return m;
+}
+const M = {
+  metal: () => new THREE.MeshStandardMaterial({ color: 0xd2d6da, metalness: 0.9, roughness: 0.25 }),
+  dark: () => new THREE.MeshStandardMaterial({ color: 0x23272b, metalness: 0.4, roughness: 0.5 }),
+  pcb: () => new THREE.MeshStandardMaterial({ color: 0x1f7a4d, metalness: 0.2, roughness: 0.6 }),
+  chip: () => new THREE.MeshStandardMaterial({ color: 0x111416, metalness: 0.3, roughness: 0.4 }),
+  gold: () => new THREE.MeshStandardMaterial({ color: 0xd4a73a, metalness: 0.9, roughness: 0.3 }),
+  clear: (c = 0xe8f4f8, o = 0.45) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.15, metalness: 0, transparent: true, opacity: o, clearcoat: 1, depthWrite: false }),
+  wire: () => new THREE.MeshStandardMaterial({ color: 0x9aa3aa, metalness: 0.3, roughness: 0.45 }),
+};
+const mesh = (g, m, p, r) => { const o = new THREE.Mesh(g, m); if (p) o.position.copy(p); if (r) o.rotation.set(r[0], r[1], r[2]); return o; };
+function rbox(w, h, d, r, m) { // rounded box via extrude
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(d - 2 * r * 0.6, 0.01), bevelEnabled: true, bevelThickness: r * 0.6, bevelSize: r * 0.6, bevelSegments: 3, curveSegments: 6 });
+  g.center(); return new THREE.Mesh(g, m);
+}
+function capsule(r, len, m) { const g = new THREE.Group(); g.add(mesh(new THREE.CylinderGeometry(r, r, len, 24), m)); g.add(mesh(new THREE.SphereGeometry(r, 24, 12), m, V(0, len / 2, 0))); g.add(mesh(new THREE.SphereGeometry(r, 24, 12), m, V(0, -len / 2, 0))); return g; }
+function battery(size) {
+  const b = BATT[size], g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(b.d / 2, b.d / 2, b.h, 40), M.metal(), null, [Math.PI / 2, 0, 0]));
+  g.add(mesh(new THREE.CylinderGeometry(b.d / 2 * 0.62, b.d / 2 * 0.62, 0.02, 32), M.dark(), V(0, 0, -b.h / 2 - 0.005), [Math.PI / 2, 0, 0]));
+  const tab = mesh(new THREE.CylinderGeometry(b.d / 2 * 0.98, b.d / 2 * 0.98, 0.025, 40), new THREE.MeshStandardMaterial({ color: b.col, roughness: 0.6, transparent: true }), V(0, 0, b.h / 2 + 0.015), [Math.PI / 2, 0, 0]);
+  tab.name = "tab"; g.add(tab); g.userData.tab = tab; return g;
+}
+// banana side profile for BTE / RIC
+function banana(len, R, w, depth, bevel) {
+  const A = len / 2 / R, pts = [], N = 36;
+  const P = (a) => V(R - R * Math.cos(a), R * Math.sin(a), 0), T = (a) => V(Math.sin(a), Math.cos(a), 0), Nn = (a) => V(Math.cos(a), -Math.sin(a), 0);
+  const W = (a) => w * (1 - 0.1 * (a / A));
+  for (let i = 0; i <= N; i++) { const a = -A + 2 * A * i / N; pts.push(P(a).add(Nn(a).multiplyScalar(W(a)))); }
+  for (let i = 1; i < 16; i++) { const t = Math.PI * i / 16, a = A; pts.push(P(a).add(Nn(a).multiplyScalar(W(a) * Math.cos(t))).add(T(a).multiplyScalar(W(a) * Math.sin(t)))); }
+  for (let i = 0; i <= N; i++) { const a = A - 2 * A * i / N; pts.push(P(a).sub(Nn(a).multiplyScalar(W(a)))); }
+  for (let i = 1; i < 16; i++) { const t = Math.PI * i / 16, a = -A; pts.push(P(a).sub(Nn(a).multiplyScalar(W(a) * Math.cos(t))).sub(T(a).multiplyScalar(W(a) * Math.sin(t)))); }
+  const shift = -(R - R * Math.cos(A)) / 2;
+  const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x + shift, p.y)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.85, bevelSegments: 6, curveSegments: 24 });
+  g.translate(0, 0, bevel);
+  return { g, P: (a) => P(a).add(V(shift, 0, 0)), T, A, W };
+}
+
+// ---------------- model builders ----------------
+// each model: { group, parts:{id:{g, base, ex, label}}, door:{pivot, axis, open}, batt, seat, out, anchors:[[partId, Vector3]] }
+function newModel() { return { group: new THREE.Group(), parts: {}, anchors: [] }; }
+function addPart(mdl, id, obj, ex, parent) {
+  const g = new THREE.Group(); g.add(obj); g.userData.partId = id;
+  (parent || mdl.group).add(g);
+  mdl.parts[id] = { g, base: g.position.clone(), ex: ex.clone(), info: INFO[id] };
+  return g;
+}
+function setDoor(mdl, partId, hingePos, hingeRot, axis, openAngle, doorObj, seat, outOff, size) {
+  const outer = new THREE.Group(); outer.position.copy(hingePos); outer.rotation.z = hingeRot;
+  const rot = new THREE.Group(); outer.add(rot);
+  rot.add(doorObj);
+  const pg = addPart(mdl, partId, outer, mdl.doorEx);
+  const b = battery(size); const bg = new THREE.Group(); bg.add(b); rot.add(bg); bg.userData.partId = "battery";
+  mdl.parts.battery = { g: bg, base: seat.clone(), ex: V(0, 0, 0), info: INFO.battery, inDoor: true };
+  bg.position.copy(seat);
+  mdl.door = { rot, axis, open: openAngle }; mdl.batt = b; mdl.seat = seat.clone(); mdl.out = outOff.clone(); mdl.size = size;
+  return pg;
+}
+
+function buildBTE() {
+  const m = newModel(), B = banana(2.7, 3.4, 0.5, 0.22, 0.14);
+  const sA = mesh(B.g, shellMat()); addPart(m, "shellA", sA, V(0, 0, 1.7));
+  const sB = mesh(B.g, shellMat()); sB.scale.z = -1; addPart(m, "shellB", sB, V(0, 0, -1.7));
+  const top = B.P(B.A), bot = B.P(-B.A);
+  // pcb
+  const pcb = new THREE.Group(); pcb.add(mesh(new THREE.BoxGeometry(0.5, 1.5, 0.06), M.pcb()));
+  pcb.add(mesh(new THREE.BoxGeometry(0.28, 0.3, 0.07), M.chip(), V(0, 0.25, 0.05))); pcb.add(mesh(new THREE.BoxGeometry(0.18, 0.18, 0.06), M.chip(), V(0.05, -0.3, 0.05)));
+  pcb.position.set(0.08, 0.15, 0); addPart(m, "pcb", pcb, V(-2.0, 0.2, 0));
+  // mics on top
+  const mics = new THREE.Group();
+  [[-0.18, 0], [0.12, 0]].forEach(([dx]) => { const c = mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 20), M.dark()); c.position.set(top.x + dx, top.y + 0.42, 0); mics.add(c); const r = mesh(new THREE.TorusGeometry(0.075, 0.015, 8, 20), M.metal(), V(top.x + dx, top.y + 0.48, 0), [Math.PI / 2, 0, 0]); mics.add(r); });
+  addPart(m, "mics", mics, V(-1.0, 1.4, 0));
+  // receiver inside near top front
+  const rc = rbox(0.38, 0.24, 0.3, 0.05, M.dark()); rc.position.set(top.x + 0.08, top.y - 0.15, 0); addPart(m, "receiver", rc, V(1.6, 0.2, 1.0));
+  // button on back
+  const bt = rbox(0.12, 0.42, 0.26, 0.05, new THREE.MeshStandardMaterial({ color: 0x3fd6cf, roughness: 0.4 })); const pb = B.P(0.12); bt.position.set(pb.x - B.W(0.12) - 0.04, pb.y, 0); addPart(m, "button", bt, V(-1.4, 0, 0));
+  // earhook
+  const h0 = V(top.x + 0.05, top.y + 0.35, 0);
+  const hookCurve = new THREE.CatmullRomCurve3([h0, V(h0.x + 0.25, h0.y + 0.55, 0), V(h0.x + 0.9, h0.y + 0.75, 0), V(h0.x + 1.45, h0.y + 0.35, 0), V(h0.x + 1.6, h0.y - 0.35, 0)]);
+  addPart(m, "hook", mesh(new THREE.TubeGeometry(hookCurve, 60, 0.11, 16), M.clear(0xe9f6f7, 0.55)), V(0.8, 1.2, 0));
+  const t0 = hookCurve.getPoint(1);
+  const tubeCurve = new THREE.CatmullRomCurve3([t0, V(t0.x + 0.05, t0.y - 0.7, 0.1), V(t0.x + 0.1, t0.y - 1.4, 0.45), V(t0.x + 0.15, t0.y - 1.85, 0.8)]);
+  addPart(m, "tube", mesh(new THREE.TubeGeometry(tubeCurve, 50, 0.06, 12), M.clear(0xf3fbfc, 0.5)), V(1.4, 0.1, 0.6));
+  const e = tubeCurve.getPoint(1);
+  const mold = new THREE.Group(); const moldMat = M.clear(0xf2b3a2, 0.82);
+  const bowl = mesh(new THREE.SphereGeometry(0.55, 32, 20), moldMat); bowl.scale.set(1, 0.8, 0.6); mold.add(bowl);
+  const canal = mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.7, 24), moldMat, V(0.15, -0.1, 0.45), [Math.PI / 2.4, 0, -0.3]); mold.add(canal);
+  mold.position.set(e.x + 0.1, e.y - 0.4, e.z + 0.1); addPart(m, "earmold", mold, V(2.2, -0.4, 1.2));
+  // door at bottom
+  const W = B.W(-B.A) + 0.03, dz = 0.22 + 2 * 0.14 + 0.02;
+  const ds = new THREE.Shape(); ds.moveTo(W, 0.45); ds.lineTo(W, 0); ds.absarc(0, 0, W, 0, -Math.PI, true); ds.lineTo(-W, 0.45); ds.lineTo(W, 0.45);
+  const dg = new THREE.ExtrudeGeometry(ds, { depth: dz * 2 - 0.1, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 3, curveSegments: 24 }); dg.translate(0, 0, -(dz * 2 - 0.1) / 2);
+  const doorMesh = mesh(dg, shellMat(true)); doorMesh.position.set(-W, -0.45, 0);
+  m.doorEx = V(0.2, -1.6, 0.4);
+  setDoor(m, "door", V(bot.x, bot.y, 0).add(V(W * Math.cos(B.A), W * Math.sin(B.A), 0)).add(V(-Math.sin(B.A) * 0.45, Math.cos(B.A) * 0.45, 0)), B.A, "z", 1.15, doorMesh, V(-W, -0.42, 0), V(0.3, -1.2, 0.9), "13");
+  m.anchors = [["mics", V(top.x, top.y + 0.45, 0)], ["pcb", V(0.08, 0.15, 0.1)], ["receiver", V(top.x + 0.08, top.y - 0.15, 0)], ["hook", h0], ["hook", hookCurve.getPoint(0.5)], ["hook", hookCurve.getPoint(1)], ["tube", tubeCurve.getPoint(0.5)], ["earmold", V(e.x + 0.35, e.y - 0.55, e.z + 0.6)]];
+  return m;
+}
+
+function buildRIC(recharge) {
+  const m = newModel(), B = banana(2.0, 3.0, 0.4, 0.17, 0.12);
+  addPart(m, "shellA", mesh(B.g, shellMat()), V(0, 0, 1.5));
+  const sB = mesh(B.g, shellMat()); sB.scale.z = -1; addPart(m, "shellB", sB, V(0, 0, -1.5));
+  const top = B.P(B.A), bot = B.P(-B.A);
+  const pcb = new THREE.Group(); pcb.add(mesh(new THREE.BoxGeometry(0.4, 1.1, 0.05), M.pcb())); pcb.add(mesh(new THREE.BoxGeometry(0.22, 0.24, 0.06), M.chip(), V(0, 0.2, 0.05)));
+  pcb.position.set(0.05, 0.25, 0); addPart(m, "pcb", pcb, V(-1.8, 0.3, 0));
+  const mics = new THREE.Group();
+  [-0.14, 0.1].forEach((dx) => { mics.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 18), M.dark(), V(top.x + dx, top.y + 0.34, 0))); mics.add(mesh(new THREE.TorusGeometry(0.06, 0.012, 8, 18), M.metal(), V(top.x + dx, top.y + 0.39, 0), [Math.PI / 2, 0, 0])); });
+  addPart(m, "mics", mics, V(-0.9, 1.2, 0));
+  const pb = B.P(0.15); const bt = rbox(0.1, 0.36, 0.22, 0.04, new THREE.MeshStandardMaterial({ color: 0x3fd6cf, roughness: 0.4 })); bt.position.set(pb.x - B.W(0.15) - 0.03, pb.y, 0); addPart(m, "button", bt, V(-1.3, 0, 0));
+  const w0 = V(top.x + 0.12, top.y + 0.3, 0);
+  const wireCurve = new THREE.CatmullRomCurve3([w0, V(w0.x + 0.35, w0.y + 0.6, 0), V(w0.x + 1.2, w0.y + 0.7, 0.1), V(w0.x + 1.7, w0.y - 0.2, 0.3), V(w0.x + 1.75, w0.y - 1.5, 0.55)]);
+  addPart(m, "wire", mesh(new THREE.TubeGeometry(wireCurve, 80, 0.035, 10), M.wire()), V(0.7, 1.0, 0));
+  const e = wireCurve.getPoint(1);
+  const rc = capsule(0.16, 0.4, M.dark()); rc.position.set(e.x, e.y - 0.3, e.z); addPart(m, "receiver", rc, V(1.5, -0.2, 0.8));
+  const dome = new THREE.Group(); const dm = mesh(new THREE.SphereGeometry(0.36, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), M.clear(0xe9eef2, 0.6)); dm.rotation.x = Math.PI; dome.add(dm);
+  dome.position.set(e.x, e.y - 0.62, e.z); addPart(m, "dome", dome, V(2.0, -0.9, 1.2));
+  if (recharge) {
+    const cc = new THREE.Group(); [-0.1, 0.1].forEach((dx) => cc.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 16), M.gold(), V(bot.x + dx, bot.y - B.W(-B.A) - 0.11, 0))));
+    const cell = capsule(0.13, 0.5, M.metal()); cell.position.set(0.02, -0.55, 0); cc.add(cell);
+    m.parts.battery = null; addPart(m, "battery", cc, V(-0.8, -1.4, 0.6)); m.parts.battery.info = ["Rechargeable Li-ion cell", "Sealed inside; recharged overnight in a charger through the gold contacts.", "Good for limited dexterity: no small batteries to handle."];
+    m.recharge = true;
+  } else {
+    const W = B.W(-B.A) + 0.03, dz = 0.17 + 0.24 + 0.02;
+    const ds = new THREE.Shape(); ds.moveTo(W, 0.4); ds.lineTo(W, 0); ds.absarc(0, 0, W, 0, -Math.PI, true); ds.lineTo(-W, 0.4); ds.lineTo(W, 0.4);
+    const dg = new THREE.ExtrudeGeometry(ds, { depth: dz * 2 - 0.1, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.035, bevelSegments: 3, curveSegments: 24 }); dg.translate(0, 0, -(dz * 2 - 0.1) / 2);
+    const doorMesh = mesh(dg, shellMat(true)); doorMesh.position.set(-W, -0.4, 0);
+    m.doorEx = V(0.2, -1.4, 0.4);
+    setDoor(m, "door", V(bot.x, bot.y, 0).add(V(W * Math.cos(B.A), W * Math.sin(B.A), 0)).add(V(-Math.sin(B.A) * 0.4, Math.cos(B.A) * 0.4, 0)), B.A, "z", 1.15, doorMesh, V(-W, -0.36, 0), V(0.3, -1.0, 0.8), "312");
+  }
+  m.anchors = [["mics", V(top.x, top.y + 0.36, 0)], ["pcb", V(0.05, 0.25, 0.08)], ["wire", w0], ["wire", wireCurve.getPoint(0.35)], ["wire", wireCurve.getPoint(0.7)], ["wire", e], ["receiver", V(e.x, e.y - 0.3, e.z)], ["dome", V(e.x, e.y - 0.8, e.z)]];
+  return m;
+}
+
+function buildCustom(kind) {
+  const ite = kind === "ite", m = newModel();
+  const S = ite ? 1 : 0.55;
+  // shell: ellipsoid with the front cut away + canal
+  const shell = new THREE.Group(); const sm = shellMat();
+  const cut = Math.acos(0.69);
+  const sg = new THREE.SphereGeometry(1, 48, 32, 0, Math.PI * 2, cut, Math.PI - cut); sg.rotateX(Math.PI / 2);
+  const body = mesh(sg, sm); body.scale.set(1.25 * S, 1.05 * S, 0.8 * S); shell.add(body);
+  const dir = V(0.35, 0.12, -1).normalize(), clen = ite ? 1.3 : 1.25;
+  const cg = new THREE.CylinderGeometry(ite ? 0.46 : 0.4, ite ? 0.34 : 0.28, clen, 32, 1, false); const canal = mesh(cg, sm);
+  const cpos = V(0.15 * S, 0.05 * S, -0.55 * S).add(dir.clone().multiplyScalar(clen / 2));
+  canal.position.copy(cpos); canal.quaternion.setFromUnitVectors(V(0, -1, 0), dir); shell.add(canal);
+  const tipPos = cpos.clone().add(dir.clone().multiplyScalar(clen / 2));
+  const guard = mesh(new THREE.TorusGeometry(ite ? 0.2 : 0.16, 0.04, 10, 24), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }), tipPos); guard.quaternion.setFromUnitVectors(V(0, 0, 1), dir); shell.add(guard);
+  addPart(m, "shell", shell, V(0, 0, -1.6));
+  const fz = 0.69 * 0.8 * S;
+  const fp = mesh(new THREE.CylinderGeometry(1, 1, 0.08, 48), shellMat(true), V(0, 0, fz), [Math.PI / 2, 0, 0]); fp.scale.set(1.25 * S * 0.73, 1, 1.05 * S * 0.73);
+  addPart(m, "faceplate", fp, V(0, 0, ite ? 1.3 : 1.1));
+  const pcb = new THREE.Group(); pcb.add(mesh(new THREE.BoxGeometry(0.8 * S, 0.5 * S, 0.05), M.pcb())); pcb.add(mesh(new THREE.BoxGeometry(0.25 * S, 0.22 * S, 0.06), M.chip(), V(0.1 * S, 0.05 * S, 0.04)));
+  pcb.position.set(0, (ite ? 0.42 : 0.3) * S, fz - 0.28 * S); addPart(m, "pcb", pcb, V(-1.4, 0.6, 0.6));
+  const micId = ite ? "mics" : "mic", mics = new THREE.Group();
+  (ite ? [[-0.38, 0.4], [-0.02, 0.5]] : [[-0.05, 0.32]]).forEach(([x, y]) => { mics.add(mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.06, 18), M.dark(), V(x * S, y * S, fz + 0.05), [Math.PI / 2, 0, 0])); mics.add(mesh(new THREE.TorusGeometry(0.065, 0.013, 8, 18), M.metal(), V(x * S, y * S, fz + 0.08))); });
+  addPart(m, micId, mics, V(-0.5, 1.0, 1.6));
+  if (ite) { const wh = mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 24), M.dark(), V(0.62, 0.28, fz + 0.03), [0, 0, Math.PI / 2]); addPart(m, "wheel", wh, V(1.2, 0.8, 1.4)); }
+  else {
+    const hd = new THREE.Group(); hd.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.55, 8), M.clear(0xdddddd, 0.9), V(0.25 * S, -0.1, fz + 0.28), [Math.PI / 2, 0, 0])); hd.add(mesh(new THREE.SphereGeometry(0.05, 12, 8), M.clear(0xdddddd, 0.95), V(0.25 * S, -0.1, fz + 0.56)));
+    addPart(m, "handle", hd, V(1.0, -0.4, 1.4));
+  }
+  const rc = rbox(0.3 * S + 0.08, 0.2, 0.26, 0.04, M.dark()); rc.position.copy(tipPos.clone().sub(dir.clone().multiplyScalar(0.35))); rc.quaternion.setFromUnitVectors(V(0, 0, 1), dir);
+  addPart(m, "receiver", rc, V(1.8, 0.1, 0.4));
+  const vent = mesh(new THREE.CylinderGeometry(0.03, 0.03, clen + 0.6 * S, 10), M.clear(0x9fe8e3, 0.7)); vent.position.copy(cpos.clone().add(V(-0.1 * S, 0.22 * S, 0.3 * S))); vent.quaternion.setFromUnitVectors(V(0, -1, 0), dir);
+  addPart(m, "vent", vent, V(-1.6, -0.6, 0));
+  // door on faceplate, hinged at its lower edge, swings out around x
+  const size = ite ? "13" : "10", bd = BATT[size];
+  const dw = bd.d + 0.12, dh = bd.d + 0.08;
+  const doorMesh = rbox(dw, dh, 0.08, 0.04, shellMat(true)); doorMesh.position.set(0, dh / 2, 0.04);
+  m.doorEx = V(0, -0.4, ite ? 2.2 : 1.8);
+  setDoor(m, "door", V(ite ? 0.12 : 0.02, (ite ? -0.62 : -0.38) * (ite ? 1 : 1), fz + 0.02), 0, "x", 1.2, doorMesh, V(0, dh / 2, -bd.h / 2 - 0.02), V(0, 0.4, 1.0), size);
+  m.anchors = [[micId, V(ite ? -0.2 : -0.05 * S, (ite ? 0.45 : 0.32) * S, fz + 0.08)], ["pcb", V(0, (ite ? 0.42 : 0.3) * S, fz - 0.28 * S)], ["receiver", rc.position.clone()], ["shell", tipPos.clone().add(dir.clone().multiplyScalar(0.15))]];
+  return m;
+}
+
+
+
+// ---------------- state ----------------
+const st = { style: "bte", recharge: false, mode: "explore", explode: 0, exTarget: 0, xray: false, sel: null, phase: 0, doorT: 0, battT: 0, activating: false, quiz: null };
+// phase: 0 closed · 1 door open · 2 new battery, tab on · 3 tab off · 4 seated, door open · 5 done
+const doorOpen = () => st.phase >= 1 && st.phase <= 4, battOut = () => st.phase === 2 || st.phase === 3;
+let model = null; const tmp = V(0, 0, 0), box = new THREE.Box3();
+const partIds = () => Object.keys(model.parts).filter((k) => model.parts[k] && !(k === "shellB"));
+function powered() { return (model && model.recharge) || ((st.phase === 0 || st.phase === 5) && st.doorT < 0.05); }
+
+function build() {
+  if (model) { scene.remove(model.group); model.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  shellMats.length = 0;
+  model = st.style === "bte" ? buildBTE() : st.style === "ric" ? buildRIC(st.recharge) : buildCustom(st.style);
+  scene.add(model.group);
+  model.anchorObjs = model.anchors.map(([pid, p]) => { const o = new THREE.Object3D(); o.position.copy(p); const pt = model.parts[pid]; (pt ? pt.g : model.group).add(o); return o; });
+  st.sel = null; st.phase = 0; st.doorT = 0; st.battT = 0; st.activating = false; st.quiz = null;
+  applyXray(); buildDots(); highlight(); renderPanel(); status(); resetView(); drawAud();
+}
+function resetView() { const s = STYLES[st.style], d = s.dist; camera.position.set(d * 0.55, d * 0.25, d * 0.8); controls.target.set(s.tx, 0, 0); controls.update(); }
+function applyXray() { shellMats.forEach((m) => { m.transparent = st.xray; m.opacity = st.xray ? 0.22 : 1; m.depthWrite = !st.xray; m.needsUpdate = true; }); }
+function status() { const p = powered(), e = $("pwr"); e.className = "pwr" + (p ? "" : " off"); e.lastElementChild.textContent = p ? "On" : "Off"; }
+
+// ---------------- header ----------------
+$("seg").innerHTML = Object.entries(STYLES).map(([k, s]) => `<button data-k="${k}" aria-pressed="${k === st.style}" title="${s.full}">${s.name}</button>`).join("");
+$("seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; st.style = b.dataset.k; st.recharge = false; [...$("seg").children].forEach((x) => x.setAttribute("aria-pressed", x === b)); build(); showAud(true); toast(`${STYLES[st.style].name} · ${STYLES[st.style].full}`); });
+$("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; setMode(b.dataset.m); });
+function setMode(m) {
+  st.mode = m; [...$("tabs").children].forEach((x) => x.setAttribute("aria-selected", x.dataset.m === m));
+  st.exTarget = m === "apart" ? Math.max(st.exTarget, 0.6) : 0; if (m !== "apart" && st.xray) { st.xray = false; applyXray(); }
+  st.sel = null; st.quiz = m === "quiz" ? newQuiz() : null; highlight(); renderPanel();
+}
+$("vSpin").addEventListener("click", (e) => { controls.autoRotate = !controls.autoRotate; e.currentTarget.setAttribute("aria-pressed", controls.autoRotate); });
+$("vReset").addEventListener("click", resetView);
+
+// ---------------- panel per mode ----------------
+function renderPanel() {
+  const P = $("panel"), s = STYLES[st.style], m = st.mode;
+  if (m === "explore") {
+    const id = st.sel, ids = partIds();
+    if (!id) P.innerHTML = `<div class="grow"><span class="pill">${s.name} · ${s.full} · fits ${s.degree} loss</span><h2>Tap a numbered dot to meet each part</h2><p>${ids.length} parts to discover. Or use the arrows for a guided tour.</p></div><div class="nav"><button class="big" data-a="next">Start tour →</button></div>`;
+    else { const [n, f, t] = model.parts[id].info, i = ids.indexOf(id);
+      P.innerHTML = `<div class="grow"><span class="pill">Part ${i + 1} of ${ids.length}</span><h2>${n}</h2><p>${f} <b style="color:var(--co)">Tip:</b> ${t}</p></div><div class="nav"><button class="ghost" data-a="prev" aria-label="Previous part">←</button><button class="big" data-a="next">Next →</button></div>`; }
+  } else if (m === "apart") {
+    P.innerHTML = `<div class="range"><span>Together</span><input type="range" id="ex" min="0" max="100" value="${Math.round(st.exTarget * 100)}" aria-label="Take apart"><span>Apart</span></div><button class="ghost" data-a="xray" aria-pressed="${st.xray}">${st.xray ? "X-ray on" : "See through"}</button>`;
+    $("ex").addEventListener("input", (e) => (st.exTarget = e.target.value / 100));
+  } else if (m === "battery") {
+    if (model.recharge) { P.innerHTML = `<div class="grow"><span class="pill">Rechargeable</span><h2>No battery to change</h2><p>The lithium-ion cell is sealed inside. Put the aids in the charger every night.</p></div><button class="ghost" data-a="zinc">Use a 312 battery instead</button>`; return; }
+    const b = BATT[s.batt], ph = st.phase;
+    const L = [["Open the battery door", "open", "Open door"], ["Take out the old battery", "remove", "Remove battery"], ["Peel the sticker to wake the battery", "peel", "Peel the tab"], ["Put it in, flat + side up", "insert", "Insert battery"], ["Close the door to switch on", "close", "Close door"]];
+    const dots = L.map((_, i) => `<i class="${ph === 5 || i < ph ? "d" : i === ph ? "n" : ""}"></i>`).join("");
+    if (ph === 5) P.innerHTML = `<div class="grow"><span class="pill"><span class="bswatch" style="background:${b.css}"></span>${b.name}</span><h2>Done! The hearing aid is on</h2><div class="steps">${dots}</div></div><button class="big" data-a="again">Do it again</button>`;
+    else P.innerHTML = `<div class="grow"><span class="pill"><span class="bswatch" style="background:${b.css}"></span>${b.name}${st.style === "ric" ? "" : ""}</span><h2>Step ${ph + 1}: ${L[ph][0]}</h2><div class="steps">${dots}</div></div><button class="big" data-a="${L[ph][1]}" ${st.activating ? "disabled" : ""}>${st.activating ? "Waking up…" : L[ph][2]}</button>${st.style === "ric" && ph === 0 ? `<button class="ghost" data-a="rech">Try rechargeable</button>` : ""}`;
+  } else if (m === "sound") {
+    const on = powered();
+    P.innerHTML = `<div class="grow"><span class="pill">${on ? "Follow the glowing dots" : "Switch the aid on first"}</span><h2>How sound travels</h2><div class="flow" id="flow"><b>Microphone</b><span>→</span><b>Processor</b><span>→</span><b>Receiver</b><span>→</span><b>Ear</b></div></div>${on ? "" : `<button class="big" data-a="gobatt">Go to battery</button>`}`;
+  } else if (m === "quiz") {
+    const q = st.quiz;
+    if (q.i >= q.list.length) P.innerHTML = `<div class="grow"><span class="pill">${s.name} quiz complete</span><h2>You scored ${q.score} / ${q.list.length}</h2><div class="stars">${"★".repeat(q.score)}${"☆".repeat(q.list.length - q.score)}</div></div><button class="big" data-a="quiz">Play again</button>`;
+    else P.innerHTML = `<div class="grow"><span class="pill">Question ${q.i + 1} of ${q.list.length} · score ${q.score}</span><h2>Find the <span style="color:var(--co)">${model.parts[q.list[q.i]].info[0]}</span></h2><p>${q.tries ? "Not quite, try again. Hint: " + model.parts[q.list[q.i]].info[1] : "Tap the right numbered dot on the hearing aid."}</p></div><button class="ghost" data-a="skip">Show me</button>`;
+  }
+}
+$("panel").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-a]"); if (!b || b.disabled) return; const a = b.dataset.a, ids = partIds();
+  if (a === "next" || a === "prev") { const i = ids.indexOf(st.sel); select(ids[(i + (a === "next" ? 1 : -1) + ids.length) % ids.length]); return; }
+  if (a === "xray") { st.xray = !st.xray; applyXray(); renderPanel(); return; }
+  if (a === "rech" || a === "zinc") { st.recharge = a === "rech"; build(); return; }
+  if (a === "gobatt") { setMode("battery"); return; }
+  if (a === "quiz") { st.quiz = newQuiz(); highlight(); renderPanel(); return; }
+  if (a === "skip") { const q = st.quiz; flash(q.list[q.i], "ok"); toast(`Here is the ${model.parts[q.list[q.i]].info[0]}`); q.i++; q.tries = 0; renderPanel(); return; }
+  battAction(a);
+});
+
+// ---------------- battery actions ----------------
+function battAction(a) {
+  const tab = model.batt && model.batt.userData.tab;
+  if (a === "open") { st.phase = 1; toast("Door open: the hearing aid switches off"); }
+  else if (a === "remove") { st.phase = 2; tab.visible = true; tab.material.opacity = 1; toast("Here's a new battery with its sticker on"); }
+  else if (a === "peel") {
+    st.activating = true; let t = 0; toast("Air is waking up the battery… (really about 1 minute)");
+    const iv = setInterval(() => { t += 0.05; tab.material.opacity = Math.max(0, 1 - t / 1.2); if (t >= 2.5) { clearInterval(iv); st.activating = false; st.phase = 3; tab.visible = false; renderPanel(); status(); } }, 50);
+  }
+  else if (a === "insert") { st.phase = 4; toast("Battery in! Flat + side facing up"); }
+  else if (a === "close") { st.phase = 5; setTimeout(() => { if (powered()) { chime(); confetti(); status(); } }, 600); }
+  else if (a === "again") { st.phase = 0; }
+  renderPanel(); status();
+}
+function chime() { try { const ac = new (window.AudioContext || window.webkitAudioContext)(); [523, 659, 784, 1047].forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ac.destination); const t = ac.currentTime + i * 0.12; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.start(t); o.stop(t + 0.36); }); } catch (_) { } }
+let tt; function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("show"); clearTimeout(tt); tt = setTimeout(() => e.classList.remove("show"), 2600); }
+let bits = [];
+function confetti() { if (matchMedia("(prefers-reduced-motion: reduce)").matches) return; const cols = ["#0fa3a0", "#ff6b4a", "#ffc531", "#20b26b", "#6c8cff"]; for (let i = 0; i < 120; i++) bits.push({ x: cf.width / 2, y: cf.height * 0.45, vx: (Math.random() - 0.5) * 12, vy: -Math.random() * 11 - 3, r: Math.random() * 6.28, c: cols[i % 5], life: 1 }); }
+function drawConfetti(dt) { const x = cf.getContext("2d"); x.clearRect(0, 0, cf.width, cf.height); bits = bits.filter((b) => b.life > 0); bits.forEach((b) => { b.vy += 22 * dt; b.x += b.vx * 60 * dt; b.y += b.vy * 60 * dt * 0.5; b.r += dt * 6; b.life -= dt * 0.5; x.save(); x.translate(b.x, b.y); x.rotate(b.r); x.globalAlpha = Math.max(0, b.life); x.fillStyle = b.c; x.fillRect(-5, -3, 10, 6); x.restore(); }); }
+
+// ---------------- selection, dots, quiz ----------------
+function select(id) {
+  if (st.mode === "quiz" && st.quiz && st.quiz.i < st.quiz.list.length) { answer(id); return; }
+  if (st.mode !== "explore") setMode("explore");
+  st.sel = id; highlight(); renderPanel();
+}
+function highlight() {
+  model.group.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(0x000000); });
+  if (st.sel && model.parts[st.sel]) model.parts[st.sel].g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(0x6a2414); });
+  if (st.sel === "shellA" && model.parts.shellB) model.parts.shellB.g.traverse((o) => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(0x6a2414); });
+}
+function newQuiz() { const ids = partIds().slice().sort(() => Math.random() - 0.5).slice(0, 5); return { list: ids, i: 0, score: 0, tries: 0 }; }
+function answer(id) {
+  const q = st.quiz, want = q.list[q.i];
+  if (id === want) { if (!q.tries) q.score++; flash(id, "ok"); toast(q.tries ? "Got it!" : "Correct!"); q.i++; q.tries = 0; if (q.i >= q.list.length && q.score >= 4) confetti(); }
+  else { q.tries++; flash(id, "no"); }
+  renderPanel();
+}
+function flash(id, cls) { const d = dotEls.find((x) => x.dataset.id === id); if (!d) return; d.classList.remove("ok", "no"); void d.offsetWidth; d.classList.add(cls); setTimeout(() => d.classList.remove(cls), 900); }
+let dotEls = [], tagEl = null;
+function buildDots() {
+  $("dots").innerHTML = ""; dotEls = partIds().map((id, i) => { const d = document.createElement("button"); d.className = "dot"; d.dataset.id = id; d.textContent = i + 1; d.setAttribute("aria-label", model.parts[id].info[0]); d.onclick = () => select(id); $("dots").appendChild(d); return d; });
+  tagEl = document.createElement("div"); tagEl.className = "tag"; tagEl.style.display = "none"; $("dots").appendChild(tagEl);
+}
+function placeDots() {
+  const W = stage.clientWidth, H = stage.clientHeight, pos = [];
+  dotEls.forEach((d) => { const p = model.parts[d.dataset.id]; box.setFromObject(p.g); box.getCenter(tmp); tmp.project(camera); let x = (tmp.x + 1) / 2 * W, y = (1 - tmp.y) / 2 * H;
+    for (const q of pos) { if (Math.hypot(q[0] - x, q[1] - y) < 30) { y += 30; } } pos.push([x, y]);
+    d.style.left = x + "px"; d.style.top = y + "px"; d.classList.toggle("sel", d.dataset.id === st.sel); d.style.display = st.mode === "sound" ? "none" : "grid"; });
+  const s = dotEls.find((d) => d.dataset.id === st.sel);
+  if (s && st.mode === "explore") { tagEl.style.display = "block"; tagEl.textContent = model.parts[st.sel].info[0]; tagEl.style.left = s.style.left; tagEl.style.top = s.style.top; } else tagEl.style.display = "none";
+}
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let down = null;
+renderer.domElement.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  const r = renderer.domElement.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mouse, camera); const hit = ray.intersectObject(model.group, true)[0];
+  let o = hit && hit.object; while (o && !o.userData.partId) o = o.parent;
+  if (o) { let id = o.userData.partId; if (id === "shellB") id = "shellA"; select(id); }
+});
+
+// ---------------- sound particles ----------------
+const NP = 30, pGeo = new THREE.SphereGeometry(0.055, 12, 8), pMat = new THREE.MeshBasicMaterial({ color: 0xff6b4a, transparent: true, opacity: 0.95, depthWrite: false });
+const particles = [...Array(NP)].map((_, i) => { const p = new THREE.Mesh(pGeo, pMat); p.userData.u = i / NP; scene.add(p); return p; });
+
+// ---------------- audiogram fitting range ----------------
+const FQ = [250, 500, 1000, 2000, 4000, 8000];
+const RANGE = {
+  bte: { lo: [20, 20, 20, 20, 20, 20], hi: [105, 110, 115, 115, 110, 100], note: "Standard to super-power: mild to profound. The usual choice for children." },
+  ric: { lo: [10, 15, 20, 20, 20, 20], hi: [70, 75, 85, 90, 90, 80], note: "Open dome when lows are about 40 dB HL or better; closed or power receiver for more loss." },
+  ite: { lo: [20, 20, 20, 20, 20, 20], hi: [70, 75, 80, 85, 80, 70], note: "Mild to severe; limited by the vent and feedback in a custom shell." },
+  cic: { lo: [20, 20, 20, 20, 20, 20], hi: [55, 60, 65, 70, 70, 60], note: "Mild to moderate; small receiver, little room for power." },
+};
+function drawAud() {
+  const r = RANGE[st.style], L = 34, T = 18, W = 238, H = 172;
+  const x = (f) => L + Math.log2(f / 250) / 5 * W, y = (d) => T + (d + 10) / 130 * H;
+  const bands = [[-10, 25, "Normal"], [25, 40, "Mild"], [40, 55, "Moderate"], [55, 70, "Mod-sev"], [70, 90, "Severe"], [90, 120, "Profound"]];
+  let g = bands.map(([a, b, n], i) => `<rect x="${L}" y="${y(a)}" width="${W}" height="${y(b) - y(a)}" fill="#0fa3a0" fill-opacity="${0.02 + i * 0.035}"/><text x="${L + W - 4}" y="${(y(a) + y(b)) / 2 + 4}" text-anchor="end" font-size="10" fill="#5f7d7f" font-weight="700">${n}</text>`).join("");
+  g += [0, 20, 40, 60, 80, 100, 120].map((d) => `<line x1="${L}" x2="${L + W}" y1="${y(d)}" y2="${y(d)}" stroke="#d5e6e5" stroke-width="1"/><text x="${L - 5}" y="${y(d) + 4}" text-anchor="end" font-size="10" fill="#5f7d7f">${d}</text>`).join("");
+  g += FQ.map((f) => `<line x1="${x(f)}" x2="${x(f)}" y1="${T}" y2="${T + H}" stroke="#d5e6e5"/><text x="${x(f)}" y="${T - 5}" text-anchor="middle" font-size="10" fill="#5f7d7f">${f >= 1000 ? f / 1000 + "k" : f}</text>`).join("");
+  const top = FQ.map((f, i) => `${x(f)},${y(r.lo[i])}`), bot = FQ.map((f, i) => `${x(f)},${y(r.hi[i])}`).reverse();
+  g += `<polygon points="${top.concat(bot).join(" ")}" fill="#ff6b4a" fill-opacity=".28" stroke="#ff6b4a" stroke-width="2" stroke-linejoin="round"/>`;
+  g += `<rect x="${L}" y="${T}" width="${W}" height="${H}" fill="none" stroke="#9fbcbc"/>`;
+  $("audS").innerHTML = g; $("audT").textContent = `${STYLES[st.style].name} fitting range`;
+  $("audN").textContent = r.note + " Typical ranges; they vary by model.";
+}
+function showAud(on) { $("aud").classList.toggle("hide", !on); $("vAud").setAttribute("aria-pressed", on); }
+$("audX").addEventListener("click", () => showAud(false));
+$("vAud").addEventListener("click", () => showAud($("aud").classList.contains("hide")));
+
+// ---------------- loop ----------------
+const clock = new THREE.Clock(); const wp = [];
+function tick() {
+  if (!model) return;
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  st.explode += (st.exTarget - st.explode) * Math.min(1, dt * 6);
+  st.doorT += ((doorOpen() ? 1 : 0) - st.doorT) * Math.min(1, dt * 7);
+  st.battT += ((battOut() ? 1 : 0) - st.battT) * Math.min(1, dt * 5);
+  for (const id in model.parts) { const p = model.parts[id]; if (!p) continue; if (p.inDoor) p.g.position.copy(model.seat).addScaledVector(model.out, st.battT); else p.g.position.copy(p.base).addScaledVector(p.ex, st.explode); }
+  if (model.door) model.door.rot.rotation[model.door.axis] = model.door.open * st.doorT;
+  const show = st.mode === "sound" && powered();
+  if (show) {
+    wp.length = 0; model.anchorObjs.forEach((o) => { const v = V(0, 0, 0); o.getWorldPosition(v); wp.push(v); });
+    const curve = new THREE.CatmullRomCurve3(wp);
+    particles.forEach((p) => { p.visible = true; p.userData.u = (p.userData.u + dt * 0.25) % 1; curve.getPoint(p.userData.u, p.position); p.scale.setScalar(0.7 + 0.6 * Math.sin(p.userData.u * Math.PI)); });
+    const f = $("flow"); if (f) { const k = Math.floor((t * 0.9) % 4); [...f.querySelectorAll("b")].forEach((b, i) => b.classList.toggle("on", i === k)); }
+  } else particles.forEach((p) => (p.visible = false));
+  ring.material.opacity = 0.25 + 0.12 * Math.sin(t * 2);
+  controls.update(); renderer.render(scene, camera); placeDots(); drawConfetti(dt);
+}
+function loop() { try { tick(); } catch (err) { console.error(err); } requestAnimationFrame(loop); }
+resize(); build(); started = true; loop();
+}
+</script>
+</body>
+</html>
